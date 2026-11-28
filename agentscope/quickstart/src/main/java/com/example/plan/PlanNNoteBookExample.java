@@ -9,6 +9,7 @@ import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.TextBlock;
 import io.agentscope.core.model.DashScopeChatModel;
+import io.agentscope.core.model.EndpointType;
 import io.agentscope.core.plan.PlanNotebook;
 import io.agentscope.core.plan.model.Plan;
 import io.agentscope.core.plan.model.SubTask;
@@ -24,7 +25,7 @@ import java.util.Map;
 import static com.example.bean.Constant.MODEL_NAME;
 
 /**
- * 功能：示例
+ * 功能：PlanNNoteBook 示例
  * 作者：@SmartSi
  * 博客：https://smartsi.blog.csdn.net/
  * 公众号：大数据生态
@@ -32,6 +33,7 @@ import static com.example.bean.Constant.MODEL_NAME;
  */
 public class PlanNNoteBookExample {
 
+    // 工具
     public static class PlanTools {
         private static final Map<String, String> fileStorage = new HashMap<>();
 
@@ -39,14 +41,14 @@ public class PlanNNoteBookExample {
         public Mono<String> writeFile(
                 @ToolParam(name = "filename", description = "File name") String filename,
                 @ToolParam(name = "content", description = "Content") String content) {
-            System.out.println("\n📝 [write_file] " + filename + " (" + content.length() + " chars)");
+            System.out.println("[Tool] write file " + filename + " (" + content.length() + " chars)");
             fileStorage.put(filename, content);
             return Mono.just("File saved: " + filename);
         }
 
         @Tool(name = "read_file", description = "Read content from a file")
         public Mono<String> readFile(@ToolParam(name = "filename", description = "File name") String filename) {
-            System.out.println("\n📖 [read_file] " + filename);
+            System.out.println("[Tool] read file " + filename);
             if (!fileStorage.containsKey(filename)) {
                 return Mono.just("Error: File not found");
             }
@@ -55,7 +57,7 @@ public class PlanNNoteBookExample {
 
         @Tool(name = "calculate", description = "Basic math: +, -, *, /")
         public Mono<String> calculate(@ToolParam(name = "expression", description = "Math expression") String expression) {
-            System.out.println("\n🔢 [calculate] " + expression);
+            System.out.println("[Tool] calculate " + expression);
             try {
                 double result = evaluateExpression(expression);
                 return Mono.just(expression + " = " + result);
@@ -71,18 +73,12 @@ public class PlanNNoteBookExample {
                 String[] parts = expr.split("(?=[*/])|(?<=[*/])");
                 for (int i = 0; i < parts.length; i++) {
                     if (parts[i].equals("*") && i > 0 && i < parts.length - 1) {
-                        double result =
-                                Double.parseDouble(parts[i - 1]) * Double.parseDouble(parts[i + 1]);
-                        expr =
-                                expr.replaceFirst(
-                                        parts[i - 1] + "\\*" + parts[i + 1], String.valueOf(result));
+                        double result = Double.parseDouble(parts[i - 1]) * Double.parseDouble(parts[i + 1]);
+                        expr = expr.replaceFirst(parts[i - 1] + "\\*" + parts[i + 1], String.valueOf(result));
                         break;
                     } else if (parts[i].equals("/") && i > 0 && i < parts.length - 1) {
-                        double result =
-                                Double.parseDouble(parts[i - 1]) / Double.parseDouble(parts[i + 1]);
-                        expr =
-                                expr.replaceFirst(
-                                        parts[i - 1] + "/" + parts[i + 1], String.valueOf(result));
+                        double result = Double.parseDouble(parts[i - 1]) / Double.parseDouble(parts[i + 1]);
+                        expr = expr.replaceFirst(parts[i - 1] + "/" + parts[i + 1], String.valueOf(result));
                         break;
                     }
                 }
@@ -103,71 +99,71 @@ public class PlanNNoteBookExample {
         }
     }
 
-    private static void printPlanState(PlanNotebook notebook, String event) {
-        Plan currentPlan = notebook.getCurrentPlan();
-        if (currentPlan == null) {
-            System.out.println("\n📋 [" + event + "] No active plan");
-            return;
-        }
-
-        System.out.println("\n" + "=".repeat(70));
-        System.out.println("📋 PLAN STATE [" + event + "]");
-        System.out.println("=".repeat(70));
-        System.out.println("Plan: " + currentPlan.getName());
-        System.out.println("State: " + currentPlan.getState());
-        System.out.println("\nSubtasks:");
-
-        for (int i = 0; i < currentPlan.getSubtasks().size(); i++) {
-            SubTask subtask = currentPlan.getSubtasks().get(i);
-            String icon =
-                    switch (subtask.getState()) {
-                        case TODO -> "⏸️";
-                        case IN_PROGRESS -> "▶️";
-                        case DONE -> "✅";
-                        case ABANDONED -> "❌";
-                    };
-            System.out.printf(
-                    "  %s [%d] %s - %s%n", icon, i, subtask.getName(), subtask.getState());
-        }
-        System.out.println("=".repeat(70) + "\n");
-    }
-
-
     public static void main(String[] args) {
+        // 1. 创建模型
+        DashScopeChatModel chatModel = DashScopeChatModel.builder()
+                .apiKey(System.getenv("DASHSCOPE_API_KEY")) // API 密钥
+                .modelName(MODEL_NAME) // 模型名称
+                .endpointType(EndpointType.MULTIMODAL)
+                .build();
+
+        // 2. 注册工具
         Toolkit toolkit = new Toolkit();
         toolkit.registerTool(new PlanTools());
 
+        // 3. 创建 PlanNotebook
         PlanNotebook planNotebook = PlanNotebook.builder().build();
 
-        // Create hook to visualize plan changes
-        Hook planVisualizationHook =
-                new Hook() {
+        // 4. 创建执行计划可视化 Hook
+        Hook planVisualizationHook = new Hook() {
                     @Override
                     public <T extends HookEvent> Mono<T> onEvent(T event) {
                         if (event instanceof PostActingEvent postActing) {
-                            // Print plan state after each planning tool call
+                            // 每次执行计划工具调用后打印计划状态
                             String toolName = postActing.getToolUse().getName();
-                            printPlanState(planNotebook, "After " + toolName);
+                            String eventName = "After " + toolName;
+                            Plan currentPlan = planNotebook.getCurrentPlan();
+                            if (currentPlan == null) {
+                                // 当前无执行计划
+                                System.out.println("[" + eventName + "] No active plan");
+                            } else {
+                                // 当前有执行计划
+                                System.out.println("\n" + "=".repeat(70));
+                                System.out.println("PLAN STATE [" + eventName + "]");
+                                System.out.println("=".repeat(70));
+                                System.out.println("Plan: " + currentPlan.getName());
+                                System.out.println("State: " + currentPlan.getState());
+                                System.out.println("\nSubtasks:");
+
+                                for (int i = 0; i < currentPlan.getSubtasks().size(); i++) {
+                                    SubTask subtask = currentPlan.getSubtasks().get(i);
+                                    String icon =
+                                            switch (subtask.getState()) {
+                                                case TODO -> "⏸️";
+                                                case IN_PROGRESS -> "▶️";
+                                                case DONE -> "✅";
+                                                case ABANDONED -> "❌";
+                                            };
+                                    System.out.printf(
+                                            "  %s [%d] %s - %s%n", icon, i, subtask.getName(), subtask.getState());
+                                }
+                                System.out.println("=".repeat(70) + "\n");
+                            }
                         }
                         return Mono.just(event);
                     }
                 };
 
-        // 创建对话模型: 使用百练对话模型
-        DashScopeChatModel chatModel = DashScopeChatModel.builder()
-                .apiKey(System.getenv("DASHSCOPE_API_KEY")) // API 密钥
-                .modelName(MODEL_NAME) // 模型名称
-                .build();
-
-        // Create agent with PlanNotebook and hook
+        // 5. 创建智能体
         ReActAgent agent = ReActAgent.builder()
                         .name("PlanAgent")
-                        .sysPrompt(
-                                "You are a systematic assistant. For multi-step tasks:\n"
-                                        + "1. Create a plan with create_plan tool\n"
-                                        + "2. Execute subtasks one by one\n"
-                                        + "3. Use finish_subtask after completing each\n"
-                                        + "4. Call finish_plan when all done")
+                        .sysPrompt("""
+                                你是一个有条理的助手。对于多步骤任务：
+                                1. 使用 create_plan 工具制定计划
+                                2. 逐一执行子任务
+                                3. 每完成一个子任务后使用 finish_subtask 工具
+                                4. 全部完成后调用 finish_plan 工具
+                                """)
                         .model(chatModel)
                         .memory(new InMemoryMemory())
                         .toolkit(toolkit)
@@ -176,33 +172,15 @@ public class PlanNNoteBookExample {
                         .planNotebook(planNotebook)
                         .build();
 
-        System.out.println("\n" + "=".repeat(70));
-        System.out.println("TASK");
-        System.out.println("=".repeat(70));
-        String userInput = "Calculate the area of a rectangle (length=10, width=5), then save the result to"
-                        + " 'result.txt' and verify by reading it back. This is a multi-step task -"
-                        + " please organize with a plan.";
-        System.out.println(userInput);
-        System.out.println("=".repeat(70) + "\n");
-
         // 交互
-        System.out.println("🚀 Starting execution...\n");
-        Msg userMsg = Msg.builder()
+        String userInput = "计算一个矩形（长=10，宽=5）的面积，然后将结果保存到 'result.txt'，并通过读回该文件来验证。这是一个多步骤任务——请用计划来组织。";
+        System.out.println("用户：" + userInput);
+        Msg response = agent.call(Msg.builder()
                 .role(MsgRole.USER)
                 .content(TextBlock.builder().text(userInput).build())
-                .build();
-        Msg response = agent.call(userMsg).block();
-
-        System.out.println("\n" + "=".repeat(70));
-        System.out.println("FINAL RESPONSE");
-        System.out.println("=".repeat(70));
+                .build()
+        ).block();
+        // 执行结果
         System.out.println("\n助手: " + response.getTextContent());
-        System.out.println("=".repeat(70) + "\n");
-
-        // Show saved file
-        /*if (fileStorage.containsKey("result.txt")) {
-            System.out.println("📄 Saved File Content:");
-            System.out.println("  " + fileStorage.get("result.txt") + "\n");
-        }*/
     }
 }
