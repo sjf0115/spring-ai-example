@@ -22,6 +22,8 @@
         <dashscope.version>2.22.9</dashscope.version>
         <openai.version>4.33.0</openai.version>
         <hikaricp.version>7.1.0</hikaricp.version>
+        <pgvector.version>0.1.6</pgvector.version>
+        <postgresql.version>42.7.9</postgresql.version>
     </properties>
 
     <dependencies>
@@ -63,6 +65,18 @@
             <groupId>com.zaxxer</groupId>
             <artifactId>HikariCP</artifactId>
             <version>${hikaricp.version}</version>
+        </dependency>
+
+        <!-- PgVector 向量存储（PgVectorStore 所需，核心包不含 JDBC 驱动，用到才自备） -->
+        <dependency>
+            <groupId>com.pgvector</groupId>
+            <artifactId>pgvector</artifactId>
+            <version>${pgvector.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <version>${postgresql.version}</version>
         </dependency>
 
         <!-- Lombok -->
